@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Cyber Garden Runner</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            background: linear-gradient(135deg, #0a0a2a, #1a1a4a);
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            user-select: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+        }
+        
+        #gameCanvas {
+            border: 2px solid #00ffff;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.5);
+            background: linear-gradient(180deg, #001122, #002233);
+        }
+        
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #00ffff;
+            font-size: 18px;
+            text-shadow: 0 0 10px #00ffff;
+            z-index: 10;
+        }
+        
+        #controls {
+            position: absolute;
+            bottom: 20px;
+            width: 100%;
+            text-align: center;
+            color: #00ffff;
+            font-size: 14px;
+            text-shadow: 0 0 5px #00ffff;
+        }
+        
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            padding: 30px;
+            border: 2px solid #00ffff;
+            border-radius: 10px;
+            color: #00ffff;
+            text-align: center;
+            display: none;
+            box-shadow: 0 0 30px rgba(0, 255, 255, 0.8);
+            z-index: 100;
+        }
+        
+        button {
+            background: transparent;
+            border: 2px solid #00ffff;
+            color: #00ffff;
+            padding: 10px 20px;
+            margin: 10px;
+            cursor: pointer;
+            font-family: 'Courier New', monospace;
+            font-size: 16px;
+            transition: all 0.3s;
+        }
+        
+        button:hover {
+            background: #00ffff;
+            color: #000;
+            box-shadow: 0 0 15px #00ffff;
+        }
+        
+        .neon-text {
+            color: #00ffff;
+            text-shadow: 0 0 5px #00ffff, 0 0 10px #00ffff;
+        }
+        
+        #mobileControls {
+            position: absolute;
+            bottom: 0;
+            width: 100%;
+            height: 120px;
+            display: none;
+            z-index: 20;
+        }
+        
+        .mobile-btn {
+            position: absolute;
+            border: 2px solid #00ffff;
+            background: rgba(0, 255, 255, 0.2);
+            color: #00ffff;
+            font-size: 24px;
+            cursor: pointer;
+            user-select: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            border-radius: 10px;
+        }
+        
+        #leftBtn {
+            left: 20px;
+            bottom: 20px;
+            width: 80px;
+            height: 80px;
+        }
+        
+        #rightBtn {
+            right: 20px;
+            bottom: 20px;
+            width: 80px;
+            height: 80px;
+        }
+        
+        #jumpBtn {
+            left: 50%;
+            transform: translateX(-50%);
+            bottom: 20px;
+            width: 100px;
+            height: 80px;
+        }
+        
+        @media (max-width: 768px) {
+            #mobileControls {
+                display: block;
+            }
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas" width="800" height="600"></canvas>
+    
+    <div id="ui">
+        <div class="neon-text">Score: <span id="score">0</span></div>
+        <div class="neon-text">Coins: <span id="coins">0</span></div>
+        <div class="neon-text">Codes: <span id="codes">0</span>/8</div>
+        <div class="neon-text">Letters: <span id="letters"></span></div>
+    </div>
+    
+    <div id="controls">
+        <div class="neon-text">PC: ← → Arrow Keys | Spacebar = Jump</div>
+        <div class="neon-text">Mobile: Use Touch Controls</div>
+    </div>
+    
+    <div id="gameOver">
+        <h2 class="neon-text">Game Over!</h2>
+        <p>Final Score: <span id="finalScore">0</span></p>
+        <p>Codes Collected: <span id="finalCodes">0</span>/8</p>
+        <button onclick="restartGame()">Play Again</button>
+    </div>
+    
+    <div id="mobileControls">
+        <div class="mobile-btn" id="leftBtn">←</div>
+        <div class="mobile-btn" id="rightBtn">→</div>
+        <div class="mobile-btn" id="jumpBtn">↑</div>
+    </div>
+
+    <script>
+        console.log("Game starting...");
+        
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Game state
+        let gameRunning = true;
+        let score = 0;
+        let coins = 0;
+        let collectedCodes = 0;
+        let collectedLetters = [];
+        let gameSpeed = 3;
+        
+        // Player object
+        const player = {
+            x: 375,
+            y: 500,
+            width: 50,
+            height: 50,
+            velY: 0,
+            grounded: true,
+            lane: 1 // 0=left, 1=center, 2=right
+        };
+        
+        // Game arrays
+        let obstacles = [];
+        let coinItems = [];
+        let codeBoxes = [];
+        let particles = [];
+        
+        // Available codes
+        const availableCodes = ['C', 'Y', 'B', 'E', 'R', 'G', 'A', 'M'];
+        
+        // Game functions
+        function getLaneX(lane) {
+            return 125 + (lane * 275); // Three lanes: 125, 400, 675
+        }
+        
+        function movePlayer(direction) {
+            if (direction === 'left' && player.lane > 0) {
+                player.lane--;
+                player.x = getLaneX(player.lane) - 25;
+            } else if (direction === 'right' && player.lane < 2) {
+                player.lane++;
+                player.x = getLaneX(player.lane) - 25;
+            }
+        }
+        
+        function jump() {
+            if (player.grounded) {
+                player.velY = -18;
+                player.grounded = false;
+            }
+        }
+        
+        function checkCollision(rect1, rect2) {
+            return rect1.x < rect2.x + rect2.width &&
+                   rect1.x + rect1.width > rect2.x &&
+                   rect1.y < rect2.y + rect2.height &&
+                   rect1.y + rect1.height > rect2.y;
+        }
+        
+        function spawnObstacle() {
+            const lane = Math.floor(Math.random() * 3);
+            obstacles.push({
+                x: getLaneX(lane) - 25,
+                y: -60,
+                width: 50,
+                height: 60,
+                lane: lane
+            });
+        }
+        
+        function spawnCoin() {
+            const lane = Math.floor(Math.random() * 3);
+            coinItems.push({
+                x: getLaneX(lane) - 20,
+                y: -40,
+                width: 40,
+                height: 40,
+                lane: lane
+            });
+        }
+        
+        function spawnCodeBox() {
+            const lane = Math.floor(Math.random() * 3);
+            const letter = availableCodes[Math.floor(Math.random() * availableCodes.length)];
+            codeBoxes.push({
+                x: getLaneX(lane) - 25,
+                y: -50,
+                width: 50,
+                height: 50,
+                lane: lane,
+                letter: letter
+            });
+        }
+        
+        function createParticles(x, y, color, count = 8) {
+            for (let i = 0; i < count; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    velX: (Math.random() - 0.5) * 8,
+                    velY: (Math.random() - 0.5) * 8,
+                    size: Math.random() * 4 + 2,
+                    color: color,
+                    life: 1.0,
+                    decay: 0.02
+                });
+            }
+        }
+        
+        function updateGame() {
+            if (!gameRunning) return;
+            
+            // Update player physics
+            if (!player.grounded) {
+                player.velY += 1; // gravity
+            }
+            player.y += player.velY;
+            
+            // Ground collision
+            if (player.y >= 500) {
+                player.y = 500;
+                player.velY = 0;
+                player.grounded = true;
+            }
+            
+            // Update obstacles
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                obstacles[i].y += gameSpeed;
+                
+                if (obstacles[i].y > canvas.height) {
+                    obstacles.splice(i, 1);
+                    continue;
+                }
+                
+                if (checkCollision(player, obstacles[i])) {
+                    gameOver();
+                    return;
+                }
+            }
+            
+            // Update coins
+            for (let i = coinItems.length - 1; i >= 0; i--) {
+                coinItems[i].y += gameSpeed;
+                
+                if (coinItems[i].y > canvas.height) {
+                    coinItems.splice(i, 1);
+                    continue;
+                }
+                
+                if (checkCollision(player, coinItems[i])) {
+                    coins++;
+                    score += 10;
+                    createParticles(coinItems[i].x + 20, coinItems[i].y + 20, '#FFD700');
+                    coinItems.splice(i, 1);
+                }
+            }
+            
+            // Update code boxes
+            for (let i = codeBoxes.length - 1; i >= 0; i--) {
+                codeBoxes[i].y += gameSpeed;
+                
+                if (codeBoxes[i].y > canvas.height) {
+                    codeBoxes.splice(i, 1);
+                    continue;
+                }
+                
+                if (checkCollision(player, codeBoxes[i])) {
+                    collectedCodes++;
+                    collectedLetters.push(codeBoxes[i].letter);
+                    score += 50;
+                    createParticles(codeBoxes[i].x + 25, codeBoxes[i].y + 25, '#00FF00');
+                    codeBoxes.splice(i, 1);
+                    
+                    if (collectedCodes >= 8) {
+                        alert('🎉 Congratulations! You collected all 8 codes: ' + collectedLetters.join(''));
+                        restartGame();
+                        return;
+                    }
+                }
+            }
+            
+            // Update particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.velX;
+                p.y += p.velY;
+                p.life -= p.decay;
+                
+                if (p.life <= 0) {
+                    particles.splice(i, 1);
+                }
+            }
+            
+            score += 1;
+        }
+        
+        function drawGame() {
+            // Clear canvas
+            ctx.fillStyle = '#001122';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw grid
+            ctx.strokeStyle = 'rgba(0, 255, 255, 0.3)';
+            ctx.lineWidth = 1;
+            
+            // Vertical lines
+            for (let i = 1; i < 3; i++) {
+                const x = i * (canvas.width / 3);
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, canvas.height);
+                ctx.stroke();
+            }
+            
+            // Moving horizontal lines
+            for (let i = 0; i < 15; i++) {
+                const y = (i * 50 + (Date.now() * 0.1) % 50) % canvas.height;
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(canvas.width, y);
+                ctx.stroke();
+            }
+            
+            // Draw player
+            ctx.fillStyle = '#00FFFF';
+            ctx.shadowColor = '#00FFFF';
+            ctx.shadowBlur = 10;
+            ctx.fillRect(player.x, player.y, player.width, player.height);
+            
+            // Player details
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(player.x + 15, player.y + 10, 20, 10);
+            ctx.fillRect(player.x + 20, player.y + 25, 10, 15);
+            ctx.shadowBlur = 0;
+            
+            // Draw obstacles
+            obstacles.forEach(obs => {
+                ctx.fillStyle = '#FF0066';
+                ctx.shadowColor = '#FF0066';
+                ctx.shadowBlur = 15;
+                ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+                
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fillRect(obs.x + 10, obs.y + 25, obs.width - 20, 10);
+                ctx.shadowBlur = 0;
+            });
+            
+            // Draw coins (diamond shape like your logo)
+            coinItems.forEach(coin => {
+                ctx.fillStyle = '#87CEEB';
+                ctx.shadowColor = '#FFD700';
+                ctx.shadowBlur = 10;
+                
+                // Diamond shape
+                ctx.beginPath();
+                ctx.moveTo(coin.x + coin.width/2, coin.y);
+                ctx.lineTo(coin.x + coin.width, coin.y + coin.height/2);
+                ctx.lineTo(coin.x + coin.width/2, coin.y + coin.height);
+                ctx.lineTo(coin.x, coin.y + coin.height/2);
+                ctx.closePath();
+                ctx.fill();
+                
+                // Border
+                ctx.strokeStyle = '#000';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                
+                // Face
+                ctx.fillStyle = '#000';
+                ctx.fillRect(coin.x + 12, coin.y + 12, 4, 4); // left eye
+                ctx.fillRect(coin.x + 24, coin.y + 12, 4, 4); // right eye
+                
+                // Smile
+                ctx.beginPath();
+                ctx.arc(coin.x + coin.width/2, coin.y + 20, 6, 0, Math.PI);
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                
+                ctx.shadowBlur = 0;
+            });
+            
+            // Draw code boxes
+            codeBoxes.forEach(box => {
+                ctx.fillStyle = '#00FF00';
+                ctx.shadowColor = '#00FF00';
+                ctx.shadowBlur = 15;
+                ctx.fillRect(box.x, box.y, box.width, box.height);
+                
+                ctx.fillStyle = '#004400';
+                ctx.fillRect(box.x + 5, box.y + 5, box.width - 10, box.height - 10);
+                
+                // Letter
+                ctx.fillStyle = '#00FF00';
+                ctx.font = 'bold 24px Courier New';
+                ctx.textAlign = 'center';
+                ctx.fillText(box.letter, box.x + box.width/2, box.y + box.height/2 + 8);
+                
+                ctx.shadowBlur = 0;
+            });
+            
+            // Draw particles
+            particles.forEach(p => {
+                ctx.globalAlpha = p.life;
+                ctx.fillStyle = p.color;
+                ctx.fillRect(p.x, p.y, p.size, p.size);
+            });
+            ctx.globalAlpha = 1;
+        }
+        
+        // Spawn timers
+        let obstacleTimer = 0;
+        let coinTimer = 0;
+        let boxTimer = 0;
+        
+        function gameLoop() {
+            if (!gameRunning) return;
+            
+            updateGame();
+            drawGame();
+            
+            // Spawn objects
+            obstacleTimer++;
+            coinTimer++;
+            boxTimer++;
+            
+            if (obstacleTimer > 120) { // 2 seconds at 60fps
+                spawnObstacle();
+                obstacleTimer = 0;
+            }
+            
+            if (coinTimer > 90) { // 1.5 seconds
+                spawnCoin();
+                coinTimer = 0;
+            }
+            
+            if (boxTimer > 180) { // 3 seconds
+                spawnCodeBox();
+                boxTimer = 0;
+            }
+            
+            // Update UI
+            document.getElementById('score').textContent = score;
+            document.getElementById('coins').textContent = coins;
+            document.getElementById('codes').textContent = collectedCodes;
+            document.getElementById('letters').textContent = collectedLetters.join('');
+            
+            requestAnimationFrame(gameLoop);
+        }
+        
+        function gameOver() {
+            gameRunning = false;
+            document.getElementById('finalScore').textContent = score;
+            document.getElementById('finalCodes').textContent = collectedCodes;
+            document.getElementById('gameOver').style.display = 'block';
+        }
+        
+        function restartGame() {
+            gameRunning = true;
+            score = 0;
+            coins = 0;
+            collectedCodes = 0;
+            collectedLetters = [];
+            
+            player.x = 375;
+            player.y = 500;
+            player.velY = 0;
+            player.grounded = true;
+            player.lane = 1;
+            
+            obstacles = [];
+            coinItems = [];
+            codeBoxes = [];
+            particles = [];
+            
+            obstacleTimer = 0;
+            coinTimer = 0;
+            boxTimer = 0;
+            
+            document.getElementById('gameOver').style.display = 'none';
+            gameLoop();
+        }
+        
+        // Event listeners
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+                movePlayer('left');
+            } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+                movePlayer('right');
+            } else if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+                e.preventDefault();
+                jump();
+            }
+        });
+        
+        // Mobile controls
+        document.getElementById('leftBtn').addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            movePlayer('left');
+        });
+        
+        document.getElementById('rightBtn').addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            movePlayer('right');
+        });
+        
+        document.getElementById('jumpBtn').addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            jump();
+        });
+        
+        // Mouse controls for desktop
+        document.getElementById('leftBtn').addEventListener('click', () => movePlayer('left'));
+        document.getElementById('rightBtn').addEventListener('click', () => movePlayer('right'));
+        document.getElementById('jumpBtn').addEventListener('click', () => jump());
+        
+        console.log("Game initialized, starting game loop...");
+        
+        // Start the game
+        gameLoop();
+    </script>
+</body>
+</html>
